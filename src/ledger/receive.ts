@@ -96,7 +96,7 @@ export class Ledger {
 
   constructor(
     readonly registry: Registry,
-    root: string,
+    readonly root: string,
     readonly limits: IntakeLimits = LIMITS,
   ) {
     this.documents = new Documents(root, registry.fingerprint, limits.catalogSize);

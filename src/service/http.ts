@@ -6,6 +6,8 @@ import { isId } from "../register/registry.js";
 import { reviewShift } from "../shift/review.js";
 import type { ComponentReview } from "../shift/review.js";
 import { deskReport } from "../shift/desk.js";
+import { createRound, deskPage, roundSummary } from "../shift/rounds.js";
+import type { DeskPageOptions, RoundStatus } from "../shift/rounds.js";
 import { describeDocument, summarizeEntries } from "../ledger/audit.js";
 import { verifyArchive } from "../ledger/verify.js";
 import type { Span } from "../tabular/csv.js";
@@ -75,6 +77,44 @@ async function route(
   }
 
   if (!isId(id)) throw new RequestError(404, "route", "入口不存在");
+  if (resource === "shifts" && parts.length === 3 && digest === "rounds") {
+    method(request, response, "POST");
+    queryKeys(url, ["sources"]);
+    const raw = url.searchParams.get("sources");
+    const sources = raw === null ? undefined : raw.split(",").filter(part => part !== "");
+    for (const source of sources ?? []) {
+      if (!isId(source)) throw new RequestError(400, "round_scope", "收件范围来源无效");
+    }
+    send(response, 201, await createRound(ledger, id, sources ? { sources } : {}));
+    return;
+  }
+  if (resource === "shifts" && parts.length === 4 && digest === "rounds" && detail) {
+    method(request, response, "GET");
+    queryKeys(url, []);
+    send(response, 200, await roundSummary(ledger, id, detail));
+    return;
+  }
+  if (resource === "shifts" && parts.length === 5 && digest === "rounds" && detail &&
+      row === "desk") {
+    method(request, response, "GET");
+    queryKeys(url, ["contains", "status", "after", "limit"]);
+    const status = url.searchParams.get("status");
+    if (status !== null && !["complete", "incomplete", "blocked"].includes(status)) {
+      throw new RequestError(400, "desk_status", "未知的复核状态");
+    }
+    const contains = url.searchParams.get("contains") ?? undefined;
+    if (contains !== undefined && !isId(contains)) {
+      throw new RequestError(400, "desk_filter", "构件筛选值无效");
+    }
+    const after = url.searchParams.get("after") ?? undefined;
+    const limit = safeInteger(url.searchParams.get("limit") ?? "20", 1, 100);
+    const options: DeskPageOptions = {
+      status: (status ?? undefined) as RoundStatus | undefined,
+      contains, after, limit,
+    };
+    send(response, 200, await deskPage(ledger, id, detail, options));
+    return;
+  }
   if (resource === "shifts" && parts.length === 3 && digest === "desk") {
     method(request, response, "GET");
     queryKeys(url, ["contains", "status", "after", "limit"]);

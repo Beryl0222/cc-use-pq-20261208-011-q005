@@ -184,6 +184,10 @@ export class Registry {
     return this.sources.get(id);
   }
 
+  sourceIds(): string[] {
+    return [...this.sources.keys()].sort();
+  }
+
   registration(shift: string, ticket: string): Registration | undefined {
     return this.registrations.get(this.ticketKey(shift, ticket));
   }

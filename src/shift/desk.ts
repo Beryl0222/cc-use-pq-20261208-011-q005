@@ -2,7 +2,7 @@ import { STAGES } from "../register/registry.js";
 import type { Stage } from "../register/registry.js";
 import type { Reference } from "../register/intake.js";
 import { RequestError } from "../ledger/contracts.js";
-import type { ComponentReview, Finding, ShiftReview } from "./review.js";
+import type { ComponentReview, Finding, ShiftReview } from "./analysis.js";
 
 interface DeskOptions {
   contains?: string;
@@ -54,7 +54,7 @@ const urgency: Record<Action["task"], number> = {
   "resolve-conflict":0, "review-hold":1, "check-order":2, "obtain-evidence":3,
 };
 
-function deskRow(row: ComponentReview) {
+export function deskRow(row: ComponentReview) {
   const actions = row.findings.map(finding => actionFor(row, finding));
   actions.sort((a,b) => urgency[a.task] - urgency[b.task]);
   return {

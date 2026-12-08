@@ -57,12 +57,51 @@ try {
   assert.equal(audit.verified,true);
   const work = await (await get("/shifts/day/desk?limit=1")).json();
   assert.equal(work.components.length,1);
+
+  // A frozen round pages over the same materials. Its totals and verdicts
+  // stay fixed while later uploads are received into new rounds only.
+  const created = await fetch("http://127.0.0.1:"+port+"/shifts/day/rounds", {method:"POST"});
+  assert.equal(created.status,201);
+  const round = await created.json();
+  // Default scope is every source serving the shift's work area.
+  assert.deepEqual(round.sources,["copies","desk","field"]);
+  assert.equal(round.complete,good.complete.length);
+  const roundPath = "/shifts/day/rounds/"+round.round;
+  const firstPage = await (await get(roundPath+"/desk?limit=1")).json();
+  assert.equal(firstPage.total,3);
+  assert.equal(firstPage.complete,round.complete);
+  assert.equal(firstPage.references,round.references);
+  assert.equal(firstPage.documents,round.documents);
+  assert.deepEqual(firstPage.statuses,round.statuses);
+  const nextPage = await (await get(roundPath+"/desk?limit=2&after="+firstPage.next)).json();
+  assert.equal(nextPage.complete,round.complete);
+  assert.equal(nextPage.references,round.references);
+  assert.equal(nextPage.documents,round.documents);
+  assert.deepEqual(nextPage.statuses,round.statuses);
+  const summary = await (await get(roundPath)).json();
+  assert.deepEqual(summary,round);
+  const scoped = await fetch("http://127.0.0.1:"+port+
+    "/shifts/day/rounds?sources=field",{method:"POST"});
+  const fieldOnly = await scoped.json();
+  assert.deepEqual(fieldOnly.sources,["field"]);
+  assert.equal(fieldOnly.complete,0);
+  const scopeErr = await fetch("http://127.0.0.1:"+port+
+    "/shifts/day/rounds?sources=annex",{method:"POST"});
+  assert.equal(scopeErr.status,400);
+
   const broken = await upload("field",Buffer.concat([field,Buffer.from('"unfinished')]),2);
   assert.equal(broken.body.manifest.status,"quarantined");
   const after = await (await get("/shifts/day")).json();
   assert.deepEqual(after.complete,good.complete);
   assert.ok(after.quarantined.some((r:{digest:string})=>r.digest===broken.body.manifest.digest));
+  const late = await fetch("http://127.0.0.1:"+port+"/shifts/day/rounds", {method:"POST"});
+  const fresh = await late.json();
+  assert.notEqual(fresh.round,round.round);
+  assert.equal(fresh.quarantined,1);
+  // The older round is untouched by the quarantined late arrival.
+  assert.deepEqual(await (await get(roundPath)).json(),round);
   console.log("交班结果、独立收件、出处回读、分块一致性和损坏件隔离已通过");
+  console.log("冻结轮次的分页、整轮计数、收件范围和后续收件隔离已通过");
 } finally {
   service.close();
   await once(service,"close");

@@ -1,98 +1,18 @@
-import { STAGES } from "../register/registry.js";
-import type { Stage } from "../register/registry.js";
-import type { Evidence, Reference, RejectionCode } from "../register/intake.js";
 import { RequestError } from "../ledger/contracts.js";
 import type { Ledger } from "../ledger/receive.js";
+import { emptyStages, examine } from "./analysis.js";
+import type {
+  ComponentReview, EvidenceVersion, ShiftReview, Rejection, ReviewBudget,
+} from "./analysis.js";
+import type { Evidence, Reference } from "../register/intake.js";
 
-export interface EvidenceVersion {
-  evidence: Evidence;
-  originals: Reference[];
-}
-
-export interface Rejection {
-  code: RejectionCode;
-  component?: string;
-  evidenceId?: string;
-  original: Reference;
-}
-
-export type Finding =
-  | { code: "missing"; stage: Stage }
-  | { code: "competing_records"; stage: Stage; evidenceIds: string[] }
-  | { code: "identity_conflict"; evidenceId: string }
-  | { code: "held"; stage: Stage; evidenceId: string }
-  | { code: "out_of_order"; earlier: Stage; later: Stage };
-
-export interface ComponentReview {
-  component: string;
-  status: "complete" | "incomplete" | "blocked";
-  findings: Finding[];
-  stages: Record<Stage, EvidenceVersion[]>;
-}
-
-export interface ShiftReview {
-  shift: string;
-  area: string;
-  start: string;
-  end: string;
-  complete: string[];
-  components: ComponentReview[];
-  rejected: Rejection[];
-  quarantined: Array<{ source: string; digest: string; problem: string }>;
-  duplicateOriginals: number;
-}
-
-export interface ReviewBudget {
-  references: number;
-  bytes: number;
-}
+export type {
+  ComponentReview, Finding, Rejection, ReviewBudget, ShiftReview,
+} from "./analysis.js";
 
 const DEFAULT_BUDGET = { references: 8192, bytes: 8 * 1024 * 1024 };
 
 type Versions = Map<string, Map<string, EvidenceVersion>>;
-
-function emptyStages(): ComponentReview["stages"] {
-  return { lift: [], observe: [], align: [], weld: [] };
-}
-
-function examine(
-  component: string,
-  stages: ComponentReview["stages"],
-  identityConflicts: ReadonlySet<string>,
-): ComponentReview {
-  const findings: Finding[] = [];
-  for (const evidenceId of identityConflicts) findings.push({ code: "identity_conflict", evidenceId });
-  for (const stage of STAGES) {
-    const values = stages[stage];
-    if (values.length === 0) findings.push({ code: "missing", stage });
-    if (values.length > 1) {
-      findings.push({
-        code: "competing_records",
-        stage,
-        evidenceIds: [...new Set(values.map(value => value.evidence.id))],
-      });
-    }
-    for (const value of values) {
-      if (value.evidence.finding === "hold") {
-        findings.push({ code: "held", stage, evidenceId: value.evidence.id });
-      }
-    }
-  }
-  let previous: Evidence | undefined;
-  for (const stage of STAGES) {
-    const candidates = stages[stage];
-    if (candidates.length !== 1) continue;
-    const next = candidates[0]!.evidence;
-    if (previous && previous.observedAt >= next.observedAt) {
-      findings.push({ code: "out_of_order", earlier: previous.stage, later: next.stage });
-    }
-    previous = next;
-  }
-  let status: ComponentReview["status"] = "complete";
-  if (findings.some(finding => finding.code !== "missing")) status = "blocked";
-  else if (findings.length) status = "incomplete";
-  return { component, status, findings, stages };
-}
 
 function addVersion(versions: Versions, evidence: Evidence, reference: Reference): void {
   let group = versions.get(evidence.id);
@@ -129,6 +49,11 @@ function distribute(
   return { conflicts, duplicateOriginals };
 }
 
+/**
+ * Whole-shift review held entirely in memory. Retained for callers that can
+ * afford it; it still refuses (review_limit) when the scope exceeds the
+ * capacity budget. Paginated callers should use the round store instead.
+ */
 export async function reviewShift(
   ledger: Ledger,
   shiftId: string,
